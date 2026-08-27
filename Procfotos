@@ -1,0 +1,1234 @@
+# ============================================================
+# ORGANIZADOR DE FOTOS DE AUDITORIA
+# PowerShell 5.1
+# Windows 10 / 11 / Server 2016+
+# ============================================================
+#
+# ESTRUTURA:
+#
+# Imagens - Cliente
+# |
+# +-- 01_Fachada
+# +-- 02_Servidor
+# +-- 03_PDV
+# +-- 04_Retaguarda
+# +-- 05_Switch-Rede
+# +-- 06_Internet
+# +-- 07_Outros
+# +-- 99_Fotos_Consolidadas
+# +-- LOG_AUDITORIA.txt
+#
+# REGRAS:
+#
+# 0 fotos/equipamentos = não cria a categoria
+#
+# 1 foto:
+#   Fachada.jpg
+#   Servidor.jpg
+#   PDV.jpg
+#   Switch.jpg
+#
+# 2 ou mais fotos:
+#   Fachada01.jpg
+#   Fachada02.jpg
+#
+#   Servidor01.jpg
+#   Servidor02.jpg
+#
+#   PDV01.jpg
+#   PDV02.jpg
+#
+# A ordem das fotos é determinada pela data/hora do arquivo.
+#
+# ============================================================
+
+$ErrorActionPreference = "Stop"
+
+# ============================================================
+# CONFIGURAÇÕES
+# ============================================================
+
+$ExtensoesFotos = @(
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".heic"
+)
+
+$Categorias = @(
+    @{ Codigo="01"; Nome="Fachada";      Prefixo="Fachada" },
+    @{ Codigo="02"; Nome="Servidor";     Prefixo="Servidor" },
+    @{ Codigo="03"; Nome="PDV";          Prefixo="PDV" },
+    @{ Codigo="04"; Nome="Retaguarda";   Prefixo="Retaguarda" },
+    @{ Codigo="05"; Nome="Switch-Rede"; Prefixo="Switch" },
+    @{ Codigo="06"; Nome="Internet";     Prefixo="Internet" },
+    @{ Codigo="07"; Nome="Outros";       Prefixo="Outros" }
+)
+
+# ============================================================
+# DESKTOP
+# ============================================================
+
+$Desktop = [Environment]::GetFolderPath("Desktop")
+
+# ============================================================
+# CABEÇALHO
+# ============================================================
+
+function Mostrar-Cabecalho {
+
+    Clear-Host
+
+    Write-Host "====================================================" -ForegroundColor Cyan
+    Write-Host "          ORGANIZADOR DE FOTOS DE AUDITORIA" -ForegroundColor Cyan
+    Write-Host "====================================================" -ForegroundColor Cyan
+    Write-Host ""
+}
+
+# ============================================================
+# PAUSAR
+# ============================================================
+
+function Pausar {
+
+    Write-Host ""
+
+    Read-Host "Pressione ENTER para continuar" | Out-Null
+}
+
+# ============================================================
+# LOG
+# ============================================================
+
+function Registrar-Log {
+
+    param(
+        [string]$Mensagem,
+
+        [ValidateSet(
+            "INFO",
+            "SUCESSO",
+            "FALHA",
+            "ERRO"
+        )]
+        [string]$Tipo = "INFO"
+    )
+
+    if ($script:ArquivoLog) {
+
+        $DataHora = Get-Date -Format "dd/MM/yyyy HH:mm:ss"
+
+        $Linha = "$DataHora - $Tipo - $Mensagem"
+
+        Add-Content `
+            -Path $script:ArquivoLog `
+            -Value $Linha `
+            -Encoding UTF8
+    }
+}
+
+# ============================================================
+# CRIAR PASTA
+# ============================================================
+
+function Criar-Pasta-Segura {
+
+    param(
+        [string]$Caminho
+    )
+
+    if (!(Test-Path -LiteralPath $Caminho)) {
+
+        New-Item `
+            -Path $Caminho `
+            -ItemType Directory `
+            -Force |
+            Out-Null
+
+        return $true
+    }
+
+    return $false
+}
+
+# ============================================================
+# CONFIGURAR LOG
+# ============================================================
+
+function Configurar-Log {
+
+    param(
+        [string]$PastaRaiz
+    )
+
+    $script:ArquivoLog = Join-Path `
+        $PastaRaiz `
+        "LOG_AUDITORIA.txt"
+
+    if (!(Test-Path -LiteralPath $script:ArquivoLog)) {
+
+        New-Item `
+            -Path $script:ArquivoLog `
+            -ItemType File `
+            -Force |
+            Out-Null
+    }
+}
+
+# ============================================================
+# SELECIONAR AUDITORIA
+# ============================================================
+
+function Selecionar-Auditoria {
+
+    $Pastas = @(
+        Get-ChildItem `
+            -Path $Desktop `
+            -Directory `
+            -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.Name -like "Imagens - *"
+        } |
+        Sort-Object Name
+    )
+
+    if ($Pastas.Count -eq 0) {
+
+        Write-Host ""
+        Write-Host "Nenhuma auditoria encontrada no Desktop." -ForegroundColor Yellow
+
+        return $null
+    }
+
+    Write-Host ""
+    Write-Host "AUDITORIAS DISPONÍVEIS" -ForegroundColor Yellow
+    Write-Host ""
+
+    for ($i = 0; $i -lt $Pastas.Count; $i++) {
+
+        $Numero = $i + 1
+
+        Write-Host `
+            "[$Numero] $($Pastas[$i].Name)" `
+            -ForegroundColor Cyan
+    }
+
+    Write-Host ""
+    Write-Host "[0] Cancelar"
+    Write-Host ""
+
+    $Escolha = Read-Host "Escolha a auditoria"
+
+    $NumeroEscolhido = 0
+
+    if (![int]::TryParse(
+        $Escolha,
+        [ref]$NumeroEscolhido
+    )) {
+
+        Write-Host ""
+        Write-Host "Opção inválida." -ForegroundColor Red
+
+        return $null
+    }
+
+    if ($NumeroEscolhido -eq 0) {
+
+        return $null
+    }
+
+    if (
+        $NumeroEscolhido -lt 1 -or
+        $NumeroEscolhido -gt $Pastas.Count
+    ) {
+
+        Write-Host ""
+        Write-Host "Opção inválida." -ForegroundColor Red
+
+        return $null
+    }
+
+    return $Pastas[$NumeroEscolhido - 1].FullName
+}
+
+# ============================================================
+# NOVA AUDITORIA
+# ============================================================
+
+function Nova-Auditoria {
+
+    Mostrar-Cabecalho
+
+    Write-Host "NOVA AUDITORIA" -ForegroundColor Yellow
+    Write-Host ""
+
+    $Cliente = Read-Host "Digite o nome do cliente"
+
+    if ([string]::IsNullOrWhiteSpace($Cliente)) {
+
+        Write-Host ""
+        Write-Host "O nome do cliente não pode ficar vazio." -ForegroundColor Red
+
+        Pausar
+
+        return
+    }
+
+    # --------------------------------------------------------
+    # REMOVER CARACTERES INVÁLIDOS
+    # --------------------------------------------------------
+
+    $Cliente = $Cliente -replace '[\\/:*?"<>|]', '_'
+
+    # --------------------------------------------------------
+    # PASTA RAIZ
+    # --------------------------------------------------------
+
+    $PastaRaiz = Join-Path `
+        $Desktop `
+        "Imagens - $Cliente"
+
+    Write-Host ""
+    Write-Host "Pasta da auditoria:" -ForegroundColor Yellow
+    Write-Host $PastaRaiz -ForegroundColor Cyan
+    Write-Host ""
+
+    # --------------------------------------------------------
+    # VERIFICAR SE JÁ EXISTE
+    # --------------------------------------------------------
+
+    if (Test-Path -LiteralPath $PastaRaiz) {
+
+        Write-Host "ATENÇÃO: esta pasta já existe." -ForegroundColor Yellow
+
+        $Resposta = Read-Host `
+            "Deseja utilizar esta auditoria? (S/N)"
+
+        if ($Resposta -notmatch "^[Ss]$") {
+
+            Write-Host ""
+            Write-Host "Operação cancelada." -ForegroundColor Yellow
+
+            Pausar
+
+            return
+        }
+    }
+    else {
+
+        try {
+
+            New-Item `
+                -Path $PastaRaiz `
+                -ItemType Directory `
+                -Force |
+                Out-Null
+        }
+        catch {
+
+            Write-Host ""
+            Write-Host "ERRO ao criar a pasta raiz." -ForegroundColor Red
+
+            Write-Host $_.Exception.Message -ForegroundColor Red
+
+            Pausar
+
+            return
+        }
+    }
+
+    # --------------------------------------------------------
+    # LOG
+    # --------------------------------------------------------
+
+    Configurar-Log $PastaRaiz
+
+    Registrar-Log `
+        "===================================================="
+
+    Registrar-Log `
+        "INÍCIO DA CRIAÇÃO DA AUDITORIA"
+
+    Registrar-Log `
+        "Cliente: $Cliente"
+
+    Registrar-Log `
+        "Pasta raiz: $PastaRaiz"
+
+    # --------------------------------------------------------
+    # CRIAR CATEGORIAS
+    # --------------------------------------------------------
+
+    foreach ($Categoria in $Categorias) {
+
+        try {
+
+            Write-Host ""
+
+            Write-Host `
+                "Categoria: $($Categoria.Nome)" `
+                -ForegroundColor Cyan
+
+            $QuantidadeTexto = Read-Host `
+                "Quantidade de $($Categoria.Nome)"
+
+            $Quantidade = 0
+
+            if (![int]::TryParse(
+                $QuantidadeTexto,
+                [ref]$Quantidade
+            )) {
+
+                Write-Host `
+                    "Valor inválido. Será considerado 0." `
+                    -ForegroundColor Yellow
+
+                $Quantidade = 0
+            }
+
+            if ($Quantidade -lt 0) {
+
+                $Quantidade = 0
+            }
+
+            # ------------------------------------------------
+            # ZERO = NÃO CRIAR
+            # ------------------------------------------------
+
+            if ($Quantidade -eq 0) {
+
+                Write-Host `
+                    "Categoria não será criada." `
+                    -ForegroundColor DarkGray
+
+                Registrar-Log `
+                    "$($Categoria.Nome): 0 - categoria não criada." `
+                    "INFO"
+
+                continue
+            }
+
+            # ------------------------------------------------
+            # CRIAR SOMENTE A PASTA DA CATEGORIA
+            # ------------------------------------------------
+
+            $PastaCategoria = Join-Path `
+                $PastaRaiz `
+                "$($Categoria.Codigo)_$($Categoria.Nome)"
+
+            Criar-Pasta-Segura `
+                $PastaCategoria |
+                Out-Null
+
+            Registrar-Log `
+                "Categoria criada: $($Categoria.Codigo)_$($Categoria.Nome)" `
+                "SUCESSO"
+
+            Registrar-Log `
+                "$($Categoria.Nome): quantidade informada = $Quantidade" `
+                "INFO"
+
+            Write-Host `
+                "Pasta criada." `
+                -ForegroundColor Green
+        }
+        catch {
+
+            Registrar-Log `
+                "Falha ao criar categoria $($Categoria.Nome): $($_.Exception.Message)" `
+                "FALHA"
+
+            Write-Host ""
+            Write-Host `
+                "ERRO ao criar $($Categoria.Nome)" `
+                -ForegroundColor Red
+        }
+    }
+
+    # --------------------------------------------------------
+    # PASTA CONSOLIDADA
+    # --------------------------------------------------------
+
+    try {
+
+        $PastaConsolidada = Join-Path `
+            $PastaRaiz `
+            "99_Fotos_Consolidadas"
+
+        Criar-Pasta-Segura `
+            $PastaConsolidada |
+            Out-Null
+
+        Registrar-Log `
+            "Pasta 99_Fotos_Consolidadas criada/verificada." `
+            "SUCESSO"
+    }
+    catch {
+
+        Registrar-Log `
+            "Falha ao criar pasta consolidada: $($_.Exception.Message)" `
+            "FALHA"
+    }
+
+    Registrar-Log `
+        "Estrutura da auditoria criada com sucesso." `
+        "SUCESSO"
+
+    Registrar-Log `
+        "FIM DA CRIAÇÃO DA AUDITORIA"
+
+    # --------------------------------------------------------
+    # RESULTADO
+    # --------------------------------------------------------
+
+    Write-Host ""
+
+    Write-Host "====================================================" `
+        -ForegroundColor Green
+
+    Write-Host "          AUDITORIA CRIADA COM SUCESSO" `
+        -ForegroundColor Green
+
+    Write-Host "====================================================" `
+        -ForegroundColor Green
+
+    Write-Host ""
+
+    Write-Host "Pasta:" `
+        -ForegroundColor Yellow
+
+    Write-Host `
+        $PastaRaiz `
+        -ForegroundColor Cyan
+
+    Write-Host ""
+
+    Pausar
+}
+
+# ============================================================
+# CONTINUAR AUDITORIA
+# ============================================================
+
+function Continuar-Auditoria {
+
+    Mostrar-Cabecalho
+
+    $PastaRaiz = Selecionar-Auditoria
+
+    if (!$PastaRaiz) {
+
+        Pausar
+
+        return
+    }
+
+    Configurar-Log $PastaRaiz
+
+    Registrar-Log `
+        "Auditoria selecionada para continuação." `
+        "INFO"
+
+    Write-Host ""
+    Write-Host `
+        "AUDITORIA ATUAL" `
+        -ForegroundColor Yellow
+
+    Write-Host ""
+
+    Write-Host `
+        $PastaRaiz `
+        -ForegroundColor Cyan
+
+    Write-Host ""
+
+    Write-Host `
+        "Coloque as fotos diretamente nas pastas das categorias." `
+        -ForegroundColor Green
+
+    Write-Host ""
+
+    $Pastas = @(
+        Get-ChildItem `
+            -Path $PastaRaiz `
+            -Directory |
+        Sort-Object Name
+    )
+
+    foreach ($Pasta in $Pastas) {
+
+        Write-Host `
+            "  $($Pasta.Name)" `
+            -ForegroundColor Cyan
+    }
+
+    Write-Host ""
+
+    Write-Host "Exemplo:"
+    Write-Host ""
+    Write-Host "  01_Fachada"
+    Write-Host "  02_Servidor"
+    Write-Host "  03_PDV"
+    Write-Host "  04_Retaguarda"
+    Write-Host "  05_Switch-Rede"
+    Write-Host "  06_Internet"
+    Write-Host "  07_Outros"
+
+    Write-Host ""
+
+    Pausar
+}
+
+# ============================================================
+# OBTER FOTOS ORDENADAS
+# ============================================================
+
+function Obter-FotosOrdenadas {
+
+    param(
+        [string]$Pasta
+    )
+
+    $Fotos = @(
+        Get-ChildItem `
+            -Path $Pasta `
+            -File `
+            -ErrorAction SilentlyContinue |
+        Where-Object {
+
+            $ExtensoesFotos -contains `
+                $_.Extension.ToLower()
+        }
+    )
+
+    if ($Fotos.Count -eq 0) {
+
+        return @()
+    }
+
+    # --------------------------------------------------------
+    # ORDEM CRONOLÓGICA
+    #
+    # 1 - Data/hora do arquivo
+    # 2 - Nome do arquivo para desempate
+    # --------------------------------------------------------
+
+    $FotosOrdenadas = @(
+        $Fotos |
+        Sort-Object `
+            @{Expression={$_.LastWriteTime}; Ascending=$true},
+            @{Expression={$_.Name}; Ascending=$true}
+    )
+
+    return $FotosOrdenadas
+}
+
+# ============================================================
+# PROCESSAR FOTOS
+# ============================================================
+
+function Processar-Fotos {
+
+    Mostrar-Cabecalho
+
+    $PastaRaiz = Selecionar-Auditoria
+
+    if (!$PastaRaiz) {
+
+        Pausar
+
+        return
+    }
+
+    Configurar-Log $PastaRaiz
+
+    $PastaConsolidada = Join-Path `
+        $PastaRaiz `
+        "99_Fotos_Consolidadas"
+
+    Criar-Pasta-Segura `
+        $PastaConsolidada |
+        Out-Null
+
+    Write-Host ""
+    Write-Host `
+        "FINALIZAR E PROCESSAR FOTOS" `
+        -ForegroundColor Yellow
+
+    Write-Host ""
+
+    Write-Host "Auditoria:"
+    Write-Host `
+        $PastaRaiz `
+        -ForegroundColor Cyan
+
+    Write-Host ""
+
+    Write-Host "REGRAS DE NOMENCLATURA" `
+        -ForegroundColor Yellow
+
+    Write-Host ""
+
+    Write-Host "Uma foto:"
+    Write-Host "  Fachada.jpg"
+    Write-Host "  Servidor.jpg"
+    Write-Host "  PDV.jpg"
+    Write-Host ""
+
+    Write-Host "Duas ou mais:"
+    Write-Host "  Fachada01.jpg"
+    Write-Host "  Fachada02.jpg"
+    Write-Host "  Servidor01.jpg"
+    Write-Host "  Servidor02.jpg"
+    Write-Host "  PDV01.jpg"
+    Write-Host "  PDV02.jpg"
+
+    Write-Host ""
+
+    Write-Host `
+        "A ordem será determinada pela data/hora dos arquivos." `
+        -ForegroundColor Yellow
+
+    Write-Host ""
+
+    $Confirmar = Read-Host `
+        "Deseja iniciar o processamento? (S/N)"
+
+    if ($Confirmar -notmatch "^[Ss]$") {
+
+        Write-Host ""
+        Write-Host `
+            "Operação cancelada." `
+            -ForegroundColor Yellow
+
+        return
+    }
+
+    Registrar-Log `
+        "===================================================="
+
+    Registrar-Log `
+        "INÍCIO DO PROCESSAMENTO DAS FOTOS"
+
+    $TotalProcessadas = 0
+    $TotalFalhas = 0
+    $TotalConsolidadas = 0
+
+    # ========================================================
+    # PROCESSAR CADA CATEGORIA
+    # ========================================================
+
+    foreach ($Categoria in $Categorias) {
+
+        $PastaCategoria = Join-Path `
+            $PastaRaiz `
+            "$($Categoria.Codigo)_$($Categoria.Nome)"
+
+        # ----------------------------------------------------
+        # CATEGORIA NÃO EXISTE
+        # ----------------------------------------------------
+
+        if (!(Test-Path -LiteralPath $PastaCategoria)) {
+
+            continue
+        }
+
+        # ----------------------------------------------------
+        # OBTER FOTOS
+        # ----------------------------------------------------
+
+        $Fotos = Obter-FotosOrdenadas `
+            $PastaCategoria
+
+        if ($Fotos.Count -eq 0) {
+
+            continue
+        }
+
+        Write-Host ""
+
+        Write-Host `
+            "$($Categoria.Nome) - $($Fotos.Count) foto(s)" `
+            -ForegroundColor Yellow
+
+        Registrar-Log `
+            "$($Categoria.Nome): $($Fotos.Count) foto(s) encontrada(s)." `
+            "INFO"
+
+        # ----------------------------------------------------
+        # UMA FOTO = SEM NÚMERO
+        #
+        # DUAS OU MAIS = COM NÚMERO
+        # ----------------------------------------------------
+
+        $UsarNumeracao = ($Fotos.Count -gt 1)
+
+        $Numero = 1
+
+        foreach ($Foto in $Fotos) {
+
+            try {
+
+                $Extensao = $Foto.Extension.ToLower()
+
+                # ------------------------------------------------
+                # GERAR NOME
+                # ------------------------------------------------
+
+                if (!$UsarNumeracao) {
+
+                    $NomeNovo = `
+                        "$($Categoria.Prefixo)$Extensao"
+                }
+                else {
+
+                    $NumeroTexto = `
+                        $Numero.ToString("00")
+
+                    $NomeNovo = `
+                        "$($Categoria.Prefixo)$NumeroTexto$Extensao"
+
+                    $Numero++
+                }
+
+                $CaminhoNovo = Join-Path `
+                    $PastaCategoria `
+                    $NomeNovo
+
+                # ------------------------------------------------
+                # VERIFICAR SE JÁ ESTÁ COM O NOME CORRETO
+                # ------------------------------------------------
+
+                if (
+                    $Foto.FullName -ne $CaminhoNovo
+                ) {
+
+                    # --------------------------------------------
+                    # EVITAR SOBRESCRITA
+                    # --------------------------------------------
+
+                    if (Test-Path -LiteralPath $CaminhoNovo) {
+
+                        # Se o destino já existir e for outro
+                        # arquivo, gerar um nome alternativo.
+
+                        $Contador = 1
+
+                        do {
+
+                            $NomeAlternativo = `
+                                "{0}{1:00}{2}" -f `
+                                $Categoria.Prefixo,
+                                $Contador,
+                                $Extensao
+
+                            $CaminhoNovo = Join-Path `
+                                $PastaCategoria `
+                                $NomeAlternativo
+
+                            $Contador++
+
+                        } while (
+                            Test-Path -LiteralPath $CaminhoNovo
+                        )
+
+                        $NomeNovo = $NomeAlternativo
+                    }
+
+                    Rename-Item `
+                        -LiteralPath $Foto.FullName `
+                        -NewName $NomeNovo
+                }
+
+                $TotalProcessadas++
+
+                Write-Host `
+                    "  OK: $($Foto.Name) -> $NomeNovo" `
+                    -ForegroundColor Green
+
+                Registrar-Log `
+                    "$($Categoria.Nome): $($Foto.Name) -> $NomeNovo" `
+                    "SUCESSO"
+
+                # =================================================
+                # COPIAR PARA PASTA CONSOLIDADA
+                # =================================================
+
+                $Destino = Join-Path `
+                    $PastaConsolidada `
+                    $NomeNovo
+
+                # ------------------------------------------------
+                # EVITAR SOBRESCREVER FOTO CONSOLIDADA
+                # ------------------------------------------------
+
+                if (Test-Path -LiteralPath $Destino) {
+
+                    $Contador = 1
+
+                    $SemExtensao = `
+                        [IO.Path]::GetFileNameWithoutExtension(
+                            $NomeNovo
+                        )
+
+                    $Ext = `
+                        [IO.Path]::GetExtension(
+                            $NomeNovo
+                        )
+
+                    do {
+
+                        $NomeAlternativo = `
+                            "{0}_{1}{2}" -f `
+                            $SemExtensao,
+                            $Contador,
+                            $Ext
+
+                        $Destino = Join-Path `
+                            $PastaConsolidada `
+                            $NomeAlternativo
+
+                        $Contador++
+
+                    } while (
+                        Test-Path -LiteralPath $Destino
+                    )
+                }
+
+                Copy-Item `
+                    -LiteralPath $CaminhoNovo `
+                    -Destination $Destino `
+                    -Force
+
+                $TotalConsolidadas++
+
+                Registrar-Log `
+                    "Cópia consolidada: $([IO.Path]::GetFileName($Destino))" `
+                    "SUCESSO"
+            }
+            catch {
+
+                $TotalFalhas++
+
+                Registrar-Log `
+                    "FALHA ao processar $($Foto.FullName): $($_.Exception.Message)" `
+                    "FALHA"
+
+                Write-Host ""
+
+                Write-Host `
+                    "  ERRO: $($Foto.Name)" `
+                    -ForegroundColor Red
+
+                Write-Host `
+                    "  $($_.Exception.Message)" `
+                    -ForegroundColor Red
+            }
+        }
+    }
+
+    # ========================================================
+    # RESULTADO
+    # ========================================================
+
+    Registrar-Log `
+        "Fotos processadas: $TotalProcessadas"
+
+    Registrar-Log `
+        "Fotos consolidadas: $TotalConsolidadas"
+
+    Registrar-Log `
+        "Falhas: $TotalFalhas"
+
+    if ($TotalFalhas -eq 0) {
+
+        Registrar-Log `
+            "RESULTADO FINAL: ÊXITO" `
+            "SUCESSO"
+
+        Registrar-Log `
+            "FIM DO PROCESSAMENTO"
+
+        $Resultado = "ÊXITO"
+    }
+    else {
+
+        Registrar-Log `
+            "RESULTADO FINAL: CONCLUÍDO COM FALHAS" `
+            "FALHA"
+
+        Registrar-Log `
+            "FIM DO PROCESSAMENTO"
+
+        $Resultado = "CONCLUÍDO COM FALHAS"
+    }
+
+    # ========================================================
+    # RESULTADO NA TELA
+    # ========================================================
+
+    Write-Host ""
+
+    Write-Host "====================================================" `
+        -ForegroundColor Green
+
+    Write-Host "             PROCESSAMENTO FINALIZADO" `
+        -ForegroundColor Green
+
+    Write-Host "====================================================" `
+        -ForegroundColor Green
+
+    Write-Host ""
+
+    Write-Host "Resultado: " -NoNewline
+
+    if ($TotalFalhas -eq 0) {
+
+        Write-Host `
+            $Resultado `
+            -ForegroundColor Green
+    }
+    else {
+
+        Write-Host `
+            $Resultado `
+            -ForegroundColor Red
+    }
+
+    Write-Host ""
+
+    Write-Host `
+        "Fotos processadas:   $TotalProcessadas"
+
+    Write-Host `
+        "Fotos consolidadas:  $TotalConsolidadas"
+
+    Write-Host `
+        "Falhas:              $TotalFalhas"
+
+    Write-Host ""
+
+    Write-Host "Log:" `
+        -ForegroundColor Yellow
+
+    Write-Host `
+        $script:ArquivoLog `
+        -ForegroundColor Cyan
+
+    Write-Host ""
+
+    Pausar
+}
+
+# ============================================================
+# INFORMAÇÕES DA AUDITORIA
+# ============================================================
+
+function Informacoes-Auditoria {
+
+    Mostrar-Cabecalho
+
+    $PastaRaiz = Selecionar-Auditoria
+
+    if (!$PastaRaiz) {
+
+        Pausar
+
+        return
+    }
+
+    Configurar-Log $PastaRaiz
+
+    Write-Host ""
+
+    Write-Host `
+        "INFORMAÇÕES DA AUDITORIA" `
+        -ForegroundColor Yellow
+
+    Write-Host ""
+
+    Write-Host "Pasta:"
+
+    Write-Host `
+        $PastaRaiz `
+        -ForegroundColor Cyan
+
+    Write-Host ""
+
+    $TotalFotos = 0
+    $TotalCategorias = 0
+
+    foreach ($Categoria in $Categorias) {
+
+        $PastaCategoria = Join-Path `
+            $PastaRaiz `
+            "$($Categoria.Codigo)_$($Categoria.Nome)"
+
+        if (!(Test-Path -LiteralPath $PastaCategoria)) {
+
+            continue
+        }
+
+        $TotalCategorias++
+
+        $Fotos = @(
+            Get-ChildItem `
+                -Path $PastaCategoria `
+                -File `
+                -ErrorAction SilentlyContinue |
+            Where-Object {
+
+                $ExtensoesFotos -contains `
+                    $_.Extension.ToLower()
+            }
+        )
+
+        $TotalFotos += $Fotos.Count
+
+        Write-Host `
+            "$($Categoria.Nome): $($Fotos.Count) foto(s)"
+    }
+
+    # --------------------------------------------------------
+    # CONSOLIDADA
+    # --------------------------------------------------------
+
+    $PastaConsolidada = Join-Path `
+        $PastaRaiz `
+        "99_Fotos_Consolidadas"
+
+    $TotalConsolidado = 0
+
+    if (Test-Path -LiteralPath $PastaConsolidada) {
+
+        $TotalConsolidado = @(
+            Get-ChildItem `
+                -Path $PastaConsolidada `
+                -File `
+                -ErrorAction SilentlyContinue |
+            Where-Object {
+
+                $ExtensoesFotos -contains `
+                    $_.Extension.ToLower()
+            }
+        ).Count
+    }
+
+    Write-Host ""
+
+    Write-Host `
+        "Categorias criadas: $TotalCategorias"
+
+    Write-Host `
+        "Total de fotos nas categorias: $TotalFotos"
+
+    Write-Host `
+        "Total consolidado: $TotalConsolidado" `
+        -ForegroundColor Green
+
+    Pausar
+}
+
+# ============================================================
+# ABRIR AUDITORIA
+# ============================================================
+
+function Abrir-Auditoria {
+
+    Mostrar-Cabecalho
+
+    $PastaRaiz = Selecionar-Auditoria
+
+    if (!$PastaRaiz) {
+
+        Pausar
+
+        return
+    }
+
+    Start-Process `
+        explorer.exe `
+        $PastaRaiz
+}
+
+# ============================================================
+# MENU PRINCIPAL
+# ============================================================
+
+while ($true) {
+
+    Mostrar-Cabecalho
+
+    Write-Host `
+        "Pasta de trabalho:" `
+        -ForegroundColor DarkGray
+
+    Write-Host `
+        $Desktop `
+        -ForegroundColor DarkGray
+
+    Write-Host ""
+
+    Write-Host "[1] Criar nova auditoria"
+    Write-Host "[2] Continuar auditoria"
+    Write-Host "[3] Finalizar e processar fotos"
+    Write-Host "[4] Ver informações"
+    Write-Host "[5] Abrir pasta da auditoria"
+    Write-Host "[0] Sair"
+
+    Write-Host ""
+
+    $Opcao = Read-Host `
+        "Escolha uma opção"
+
+    switch ($Opcao) {
+
+        "1" {
+
+            Nova-Auditoria
+        }
+
+        "2" {
+
+            Continuar-Auditoria
+        }
+
+        "3" {
+
+            Processar-Fotos
+        }
+
+        "4" {
+
+            Informacoes-Auditoria
+        }
+
+        "5" {
+
+            Abrir-Auditoria
+        }
+
+        "0" {
+
+            Clear-Host
+
+            Write-Host `
+                "Programa encerrado."
+
+            exit
+        }
+
+        default {
+
+            Write-Host ""
+
+            Write-Host `
+                "Opção inválida." `
+                -ForegroundColor Red
+
+            Start-Sleep `
+                -Seconds 1
+        }
+    }
+}
